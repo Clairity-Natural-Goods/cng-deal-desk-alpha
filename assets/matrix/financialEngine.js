@@ -677,6 +677,12 @@ export function evaluateDealMatrix(inputs = {}) {
     serviceCosts: serviceOperatingCosts,
   });
 
+  // URA 6% Withholding Tax Calculation (ACT2-06)
+  const uraWht = calculateUraWithholdingTax({
+    grossSupplyValue: grossRevenue,
+    taxRatePct: 6.0,
+  });
+
   // Status classification
   let commercialStatus = "INCOMPLETE";
   if (grossRevenue !== null && totalCosts !== null && grossRevenue > 0) {
@@ -719,6 +725,7 @@ export function evaluateDealMatrix(inputs = {}) {
     buyerCoverage,
     serviceEconomics,
     readyReadiness,
+    uraWht,
   };
 }
 
@@ -1433,5 +1440,38 @@ export function detectFinancialAmendment(currentInputs = {}, approvedSnapshot = 
     recommendation: hasAmendment
       ? "Material financial terms have changed. Approved snapshot is invalidated. Matrix must be recalculated and resubmitted for Clarence approval."
       : "Current terms match the approved immutable snapshot.",
+  };
+}
+
+/**
+ * URA Agricultural Withholding Tax (WHT) Calculator
+ * Statutory 6% (0.06) rate on gross commodity supply value
+ */
+export function calculateUraWithholdingTax({
+  grossSupplyValue = 0,
+  taxRatePct = 6.0,
+  isExempt = false,
+} = {}) {
+  const value = Math.max(0, Number(grossSupplyValue || 0));
+  if (isExempt) {
+    return {
+      grossSupplyValue: value,
+      whtRatePct: 0,
+      whtAmount: 0,
+      netSupplierPayable: value,
+      isExempt: true,
+      explanation: "Exempt from agricultural withholding tax with verified TIN/certificate.",
+    };
+  }
+  const rate = Number(taxRatePct || 6.0);
+  const whtAmount = Math.round(value * (rate / 100));
+  const netSupplierPayable = value - whtAmount;
+  return {
+    grossSupplyValue: value,
+    whtRatePct: rate,
+    whtAmount,
+    netSupplierPayable,
+    isExempt: false,
+    explanation: `URA 6% Withholding Tax applied: UGX ${whtAmount.toLocaleString()} deducted from gross supply UGX ${value.toLocaleString()}.`,
   };
 }

@@ -8,7 +8,7 @@ import {
 } from "./authContext.js";
 import { renderLoginPage } from "./LoginPage.js";
 import { renderRegisterPage } from "./RegisterPage.js";
-import { requireAuthenticatedUser } from "./ProtectedRoute.js";
+import { requireAuthenticatedUser, sanitizeReturnTo } from "./ProtectedRoute.js";
 import { createSupabaseDatabaseAdapter } from "../supabaseRepository.js";
 import { checkMigrationNeeded, migrateLocalStorageToSupabase } from "../migrationUtility.js";
 
@@ -406,8 +406,9 @@ async function onLogin(credentials) {
         console.warn("Background migration encountered notice:", err);
       });
     }
-    const returnTo = sessionStorage.getItem("cng_return_to") || "/";
+    const rawReturnTo = sessionStorage.getItem("cng_return_to") || "/";
     sessionStorage.removeItem("cng_return_to");
+    const returnTo = sanitizeReturnTo(rawReturnTo);
     window.location.replace(returnTo);
   }
 }
