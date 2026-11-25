@@ -528,7 +528,26 @@ export async function getAllOfflineTransactions() {
  */
 export async function getPendingSyncTransactions() {
   const all = await getAllOfflineTransactions();
-  return all.filter((tx) => tx.sync_status === "pending_sync" || tx.sync_status === "sync_failed");
+  const now = Date.now();
+  return all.filter((tx) => {
+    // Exclude synthetic benchmark matrix seeds from network sync
+    if (tx.is_matrix_record || (tx.reference && tx.reference.startsWith("MAT-"))) {
+      return false;
+    }
+    if (tx.client_id === "00000000-0000-4000-8000-000000000001" || tx.client_id === "00000000-0000-4000-8000-000000000002") {
+      return false;
+    }
+    // Only pending_sync or failed with retry count < 3 and backoff elapsed
+    if (tx.sync_status === "pending_sync") return true;
+    if (tx.sync_status === "sync_failed") {
+      const attempts = Number(tx.sync_attempts) || 1;
+      if (attempts >= 3) return false; // Stop runaway retries on persistent 4xx/validation errors
+      const lastAttempt = new Date(tx.last_sync_attempt || 0).getTime();
+      const backoffMs = Math.min(60000 * Math.pow(2, attempts - 1), 300000); // 60s, 120s, 300s
+      return (now - lastAttempt) >= backoffMs;
+    }
+    return false;
+  });
 }
 
 /**
@@ -581,9 +600,11 @@ export async function markTransactionSyncFailed(clientId, errorMessage) {
   const existing = await getOfflineTransaction(clientId);
   if (!existing) return null;
 
+  const currentAttempts = Number(existing.sync_attempts) || 0;
   const updated = {
     ...existing,
     sync_status: "sync_failed",
+    sync_attempts: currentAttempts + 1,
     sync_error: String(errorMessage || "Network timeout or server error"),
     last_sync_attempt: new Date().toISOString(),
   };

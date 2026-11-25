@@ -26,7 +26,7 @@ export function renderRegisterPage(container, { onRegister, onLogin }) {
           <span>CNG</span>
           <span>GLOBAL</span>
         </div>
-        <p class="auth-hero-tagline">Buy, sell commodity at affordable price.</p>
+        <p class="auth-hero-tagline">Physical grain trade facilitation and underwriting desk.</p>
       </section>
 
       <!-- Right Glassmorphic Card -->
