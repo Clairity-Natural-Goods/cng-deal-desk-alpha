@@ -88,7 +88,10 @@ import {
   COST_STATUS,
   COVERAGE_STATUS,
   FEE_ACCEPTANCE,
+  evaluateCaptureMoistureGate,
+  calculateUraWithholdingTax,
 } from "../assets/matrix/financialEngine.js";
+import { sanitizeReturnTo, isAdminOnlyPath } from "../assets/auth/ProtectedRoute.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, "..");
@@ -2733,6 +2736,59 @@ runTest("DISPATCH-GATE-01", "Dispatch Gates - Requires BOTH approved and funded;
   assert.strictEqual(exception.dispatchState, "DISPATCH_PERMITTED");
   assert.strictEqual(exception.exceptionActive, true);
   assert.strictEqual(exception.exceptionAudit.authorizedBy, "Clarence");
+});
+
+// ==============================================================================
+// 7. POST-QA-01, ACT2-06 & QA-03 REGRESSION TESTS
+// ==============================================================================
+
+runTest("POST-QA-01", "Capture UNBS Moisture Gate - Enforces commodity-specific ceilings regardless of buyer tolerance", () => {
+  // Maize <= 13.5%
+  assert.strictEqual(evaluateCaptureMoistureGate("Maize", 13.5).blocked, false);
+  assert.strictEqual(evaluateCaptureMoistureGate("Maize", 13.6).blocked, true);
+
+  // Soybeans (UNBS US EAS 762:2025): <= 13.0% pass, > 13.0%..13.5% warn, > 13.5% hard block
+  const soyPass = evaluateCaptureMoistureGate("Soybeans", 13.0);
+  assert.strictEqual(soyPass.blocked, false);
+  assert.strictEqual(soyPass.warning, false);
+
+  const soyWarn = evaluateCaptureMoistureGate("Soybeans", 13.2);
+  assert.strictEqual(soyWarn.blocked, false);
+  assert.strictEqual(soyWarn.warning, true);
+  assert.strictEqual(soyWarn.status, "WARN");
+
+  assert.strictEqual(evaluateCaptureMoistureGate("Soybeans", 13.5).warning, true);
+  assert.strictEqual(evaluateCaptureMoistureGate("Soybeans", 13.6).blocked, true);
+
+  // Sunflower <= 10.0%
+  assert.strictEqual(evaluateCaptureMoistureGate("Sunflower", 10.0).blocked, false);
+  assert.strictEqual(evaluateCaptureMoistureGate("Sunflower", 10.1).blocked, true);
+
+  // Sorghum / Cassava <= 13.5%
+  assert.strictEqual(evaluateCaptureMoistureGate("Sorghum", 13.5).blocked, false);
+  assert.strictEqual(evaluateCaptureMoistureGate("Sorghum", 13.6).blocked, true);
+  assert.strictEqual(evaluateCaptureMoistureGate("Cassava", 13.5).blocked, false);
+  assert.strictEqual(evaluateCaptureMoistureGate("Cassava", 13.6).blocked, true);
+});
+
+runTest("ACT2-06", "URA 6% WHT - Calculates 6% deduction and exemption correctly", () => {
+  const taxed = calculateUraWithholdingTax({ grossSupplyValue: 300000, taxRatePct: 6.0, isExempt: false });
+  assert.strictEqual(taxed.whtAmount, 18000);
+  assert.strictEqual(taxed.netSupplierPayable, 282000);
+
+  const exempt = calculateUraWithholdingTax({ grossSupplyValue: 15000000, isExempt: true });
+  assert.strictEqual(exempt.whtAmount, 0);
+  assert.strictEqual(exempt.netSupplierPayable, 15000000);
+  assert.strictEqual(exempt.isExempt, true);
+});
+
+runTest("QA-03", "Redirect Sanitizer - Strips malformed brackets and enforces non-admin /settings guard", () => {
+  assert.strictEqual(sanitizeReturnTo("/]"), "/");
+  assert.strictEqual(sanitizeReturnTo("/deals]"), "/deals");
+  assert.strictEqual(sanitizeReturnTo("/settings", { role: "user" }), "/");
+  assert.strictEqual(sanitizeReturnTo("/settings", { role: "admin" }), "/settings");
+  assert.strictEqual(isAdminOnlyPath("/settings"), true);
+  assert.strictEqual(isAdminOnlyPath("/deals"), false);
 });
 
 // ==============================================================================

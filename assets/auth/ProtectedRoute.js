@@ -24,9 +24,8 @@ export function enforceAdminRoute(user, pathname = window.location.pathname) {
   return true;
 }
 
-import { fetchCurrentSessionUser, getCurrentUser } from "./authContext.js";
-
 export async function requireAuthenticatedUser() {
+  const { fetchCurrentSessionUser, getCurrentUser } = await import("./authContext.js");
   let user = getCurrentUser();
   if (!user) {
     user = await fetchCurrentSessionUser();

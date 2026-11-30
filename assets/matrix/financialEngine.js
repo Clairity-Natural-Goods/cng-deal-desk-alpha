@@ -896,35 +896,148 @@ export const SACK_DEFAULTS = {
 export const COMMODITY_STANDARDS = {
   Maize: {
     statutoryLimitPct: 13.5,
+    warnLimitPct: null,
     standardName: "UNBS / EAS 2:2017",
     standardVersion: "EAS 2:2017 (Maize grains — Specification)",
     isPlaceholder: false,
   },
   Rice: {
     statutoryLimitPct: 14.0, // Explicitly a configurable placeholder pending formal UNBS version confirmation
+    warnLimitPct: null,
     standardName: "UNBS Milled Rice (Pending Confirmation)",
     standardVersion: "Placeholder 14.0% — Requires Formal UNBS Confirmation",
     isPlaceholder: true,
   },
   Beans: {
     statutoryLimitPct: 14.0,
+    warnLimitPct: null,
     standardName: "UNBS / EAS 46:2017",
     standardVersion: "EAS 46:2017",
     isPlaceholder: false,
   },
   Soybeans: {
-    statutoryLimitPct: 13.0,
-    standardName: "UNBS / EAS 758:2011",
-    standardVersion: "EAS 758:2011",
+    statutoryLimitPct: 13.5,
+    warnLimitPct: 13.0,
+    standardName: "UNBS US EAS 762:2025",
+    standardVersion: "US EAS 762:2025 (Target <= 13.0%, Hard Block > 13.5%)",
     isPlaceholder: false,
   },
   Sunflower: {
     statutoryLimitPct: 10.0,
+    warnLimitPct: null,
     standardName: "UNBS Sunflower Seed",
     standardVersion: "US 103:2017",
     isPlaceholder: false,
   },
+  Sorghum: {
+    statutoryLimitPct: 13.5,
+    warnLimitPct: null,
+    standardName: "UNBS / EAS 761:2011",
+    standardVersion: "EAS 761:2011",
+    isPlaceholder: false,
+  },
+  Cassava: {
+    statutoryLimitPct: 13.5,
+    warnLimitPct: null,
+    standardName: "UNBS / EAS 740:2010",
+    standardVersion: "EAS 740:2010",
+    isPlaceholder: false,
+  },
 };
+
+/**
+ * TICKET-POST-QA-01: Live /capture moisture gating evaluator.
+ * Enforces statutory hard ceilings regardless of buyer tolerance:
+ *  - Maize <= 13.5% (hard block > 13.5%)
+ *  - Soybeans <= 13.0% target (warning > 13.0%, hard block > 13.5% under UNBS US EAS 762:2025)
+ *  - Sunflower <= 10.0% (hard block > 10.0%)
+ *  - Sorghum / Cassava <= 13.5% (hard block > 13.5%)
+ */
+export function evaluateCaptureMoistureGate(commodity = "Maize", moisturePct = null) {
+  const key = Object.keys(COMMODITY_STANDARDS).find(
+    (k) => k.toLowerCase() === String(commodity || "Maize").trim().toLowerCase()
+  ) || "Maize";
+  const std = COMMODITY_STANDARDS[key];
+  const hardLimitPct = std.statutoryLimitPct;
+  const warnLimitPct = std.warnLimitPct ?? null;
+
+  if (moisturePct === null || moisturePct === undefined || String(moisturePct).trim() === "") {
+    return {
+      commodity: key,
+      status: "NONE",
+      blocked: false,
+      warning: false,
+      hardLimitPct,
+      warnLimitPct,
+      standardName: std.standardName,
+      message: null,
+    };
+  }
+
+  const val = Number(moisturePct);
+  if (!Number.isFinite(val)) {
+    return {
+      commodity: key,
+      status: "NONE",
+      blocked: false,
+      warning: false,
+      hardLimitPct,
+      warnLimitPct,
+      standardName: std.standardName,
+      message: null,
+    };
+  }
+
+  if (val < 0) {
+    return {
+      commodity: key,
+      status: "BLOCK",
+      blocked: true,
+      warning: false,
+      hardLimitPct,
+      warnLimitPct,
+      standardName: std.standardName,
+      message: "Moisture reading cannot be negative.",
+    };
+  }
+
+  if (val > hardLimitPct) {
+    return {
+      commodity: key,
+      status: "BLOCK",
+      blocked: true,
+      warning: false,
+      hardLimitPct,
+      warnLimitPct,
+      standardName: std.standardName,
+      message: `HARD BLOCK: ${key} moisture ${val}% exceeds statutory ${std.standardName} ceiling of ${hardLimitPct}%. Intake cannot be saved.`,
+    };
+  }
+
+  if (warnLimitPct !== null && val > warnLimitPct) {
+    return {
+      commodity: key,
+      status: "WARN",
+      blocked: false,
+      warning: true,
+      hardLimitPct,
+      warnLimitPct,
+      standardName: std.standardName,
+      message: `WARNING: ${key} moisture ${val}% exceeds commercial target ${warnLimitPct}% under ${std.standardName} (hard block > ${hardLimitPct}%). Drying/conditioning advised.`,
+    };
+  }
+
+  return {
+    commodity: key,
+    status: "PASS",
+    blocked: false,
+    warning: false,
+    hardLimitPct,
+    warnLimitPct,
+    standardName: std.standardName,
+    message: `${key} moisture ${val}% complies with ${std.standardName} (target <= ${warnLimitPct ?? hardLimitPct}%).`,
+  };
+}
 
 /**
  * 4.1 Normalize and Reconcile Quantity
