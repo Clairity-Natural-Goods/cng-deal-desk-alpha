@@ -2889,6 +2889,20 @@ runTest("ZERO-CAP-REV-01", "Zero-Capital Revenue Engine - Fixed UGX/kg, % GMV, 6
   assert.strictEqual(pctRes.isGatedStream, true);
 });
 
+runTest("STORAGE-01", "Storage Register - Covers Amuru & Pajule hubs with GATED HOLD banner and /storage routing", () => {
+  const storageSrc = fs.readFileSync(path.join(projectRoot, "assets/StorageRegister.js"), "utf8");
+  assert.ok(storageSrc.includes("Amuru") && storageSrc.includes("Pajule"), "StorageRegister must include Amuru and Pajule hubs");
+  assert.ok(
+    storageSrc.includes("GATED / HOLD — PENDING LEASE & UWRSA CLEARANCE"),
+    "StorageRegister must show explicit GATED / HOLD banner"
+  );
+  assert.ok(storageSrc.includes("Available Space") && storageSrc.includes("Stock Received") && storageSrc.includes("Stock Released"));
+
+  const indexSrc = fs.readFileSync(path.join(projectRoot, "assets/index-A159RRyL.js"), "utf8");
+  assert.ok(indexSrc.includes('path:`/storage`') && indexSrc.includes("StorageRegister.js"), "App router must wire /storage route");
+  assert.strictEqual(sanitizeReturnTo("/storage", { role: "user" }), "/storage", "Non-admin user may access pre-clearance /storage");
+});
+
 // ==============================================================================
 // SUMMARY
 // ==============================================================================

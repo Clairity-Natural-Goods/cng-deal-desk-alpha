@@ -55,6 +55,7 @@ checkFile("assets/auth/LoginPage.js", "Login View Component");
 checkFile("assets/auth/RegisterPage.js", "Register View Component");
 checkFile("assets/auth/ProtectedRoute.js", "Route Guard");
 checkFile("assets/desk-CXHNcONN.js", "Core Domain Rules & Calculations");
+checkFile("assets/StorageRegister.js", "Amuru & Pajule Storage Register Module");
 checkFile("assets/index-A159RRyL.js", "Compiled React App Bundle");
 
 // 3.1 JavaScript Syntax Verification
@@ -78,6 +79,7 @@ const jsFilesToCheck = [
   "assets/Registry-C6DBQU1c.js",
   "assets/Data-DV5c2Wc2.js",
   "assets/Capture-CHdPrGES.js",
+  "assets/StorageRegister.js",
   "assets/Settings-CUMTF8hP.js",
   "assets/PageNotFound-BEzZ0M2-.js",
   "assets/button-C0BH7B6h.js",

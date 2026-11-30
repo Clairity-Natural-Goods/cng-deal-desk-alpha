@@ -9,7 +9,7 @@ export function sanitizeReturnTo(path, user = null) {
   let cleaned = path.trim().replace(/[\])>'"\s]+$/g, "");
   if (!cleaned.startsWith("/")) return "/";
   if (cleaned === "/login" || cleaned === "/register" || cleaned === "/logout") return "/";
-  const validPrefixes = ["/", "/transactions", "/matrix", "/walkthrough", "/capture", "/registry", "/deals", "/intelligence", "/products", "/review", "/data", "/settings"];
+  const validPrefixes = ["/", "/transactions", "/matrix", "/walkthrough", "/capture", "/registry", "/deals", "/intelligence", "/products", "/review", "/data", "/storage", "/settings"];
   const isKnown = validPrefixes.some(p => cleaned === p || (p !== "/" && cleaned.startsWith(p + "/")));
   if (!isKnown) return "/";
   if (user && user.role !== "admin" && isAdminOnlyPath(cleaned)) return "/";
