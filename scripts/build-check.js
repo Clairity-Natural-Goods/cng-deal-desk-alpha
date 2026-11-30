@@ -77,6 +77,11 @@ const jsFilesToCheck = [
   "assets/transactions/paymentStateMachine.js",
   "assets/Registry-C6DBQU1c.js",
   "assets/Data-DV5c2Wc2.js",
+  "assets/Capture-CHdPrGES.js",
+  "assets/Settings-CUMTF8hP.js",
+  "assets/PageNotFound-BEzZ0M2-.js",
+  "assets/button-C0BH7B6h.js",
+  "sw.js",
 ];
 
 for (const f of jsFilesToCheck) {

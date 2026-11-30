@@ -8,7 +8,7 @@ import {
 } from "./authContext.js";
 import { renderLoginPage } from "./LoginPage.js";
 import { renderRegisterPage } from "./RegisterPage.js";
-import { requireAuthenticatedUser, sanitizeReturnTo } from "./ProtectedRoute.js";
+import { isAdminOnlyPath, requireAuthenticatedUser, sanitizeReturnTo } from "./ProtectedRoute.js";
 import { createSupabaseDatabaseAdapter } from "../supabaseRepository.js";
 import { checkMigrationNeeded, migrateLocalStorageToSupabase } from "../migrationUtility.js";
 
@@ -408,7 +408,7 @@ async function onLogin(credentials) {
     }
     const rawReturnTo = sessionStorage.getItem("cng_return_to") || "/";
     sessionStorage.removeItem("cng_return_to");
-    const returnTo = sanitizeReturnTo(rawReturnTo);
+    const returnTo = sanitizeReturnTo(rawReturnTo, user);
     window.location.replace(returnTo);
   }
 }
@@ -425,7 +425,7 @@ async function onRegister(userData) {
             <span>CNG</span>
             <span>GLOBAL</span>
           </div>
-          <p class="auth-hero-tagline">Buy, sell commodity at affordable price.</p>
+          <p class="auth-hero-tagline">Physical grain trade facilitation and underwriting desk.</p>
         </section>
 
         <!-- Right Glassmorphic Verification Card -->
@@ -494,9 +494,14 @@ async function renderCurrentPath() {
     if (root) root.hidden = true;
     if (authRoot) {
       authRoot.hidden = false;
-      sessionStorage.setItem("cng_return_to", path);
+      const cleanPath = sanitizeReturnTo(path);
+      if (cleanPath !== "/") {
+        sessionStorage.setItem("cng_return_to", cleanPath);
+      } else {
+        sessionStorage.removeItem("cng_return_to");
+      }
       if (window.location.pathname !== "/login" && window.location.pathname !== "/register") {
-        window.history.replaceState({ redirectedFrom: path }, "", "/login");
+        window.history.replaceState({ redirectedFrom: cleanPath }, "", "/login");
       }
       renderLoginPage(authRoot, {
         onLogin,
@@ -504,6 +509,15 @@ async function renderCurrentPath() {
       });
     }
     return;
+  }
+
+  // Intercept non-admin /settings navigation BEFORE mounting React or fetching Settings chunk
+  if (isAdminOnlyPath(path) && user.role !== "admin") {
+    if (reactAppPromise) {
+      window.location.replace("/");
+      return;
+    }
+    window.history.replaceState({}, "", "/");
   }
 
   // User is authenticated: ensure React bundle is mounted
@@ -524,11 +538,6 @@ async function initialize() {
   addStyles();
 
   window.addEventListener("popstate", renderCurrentPath);
-
-  // Pre-load React bundle in background
-  ensureReactBundle().catch((e) => {
-    console.warn("React bundle preload notice:", e.message);
-  });
 
   await renderCurrentPath();
 }

@@ -14,6 +14,7 @@ const MIME_TYPES = {
   ".mjs": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".svg": "image/svg+xml",
@@ -29,12 +30,18 @@ const server = http.createServer((req, res) => {
   let filePath = path.join(__dirname, safePath);
 
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    if (urlPath.startsWith("/assets/")) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Asset not found");
+      return;
+    }
     // SPA Fallback to index.html for client-side routes (/review, /registry, /deals/..., etc.)
     filePath = path.join(__dirname, "index.html");
   }
 
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || "application/octet-stream";
+  const isNoCache = ext === ".html" || ext === ".js" || ext === ".mjs" || urlPath === "/sw.js";
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
@@ -44,7 +51,7 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(200, {
       "Content-Type": contentType,
-      "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=31536000, immutable",
+      "Cache-Control": isNoCache ? "no-cache" : "public, max-age=31536000, immutable",
     });
     res.end(data);
   });
