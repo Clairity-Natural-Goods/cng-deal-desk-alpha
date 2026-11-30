@@ -24,6 +24,9 @@ import {
   o as GATES,
   p as getDealEconomics,
   w as getGateProgress,
+  ZERO_CAPITAL_STAGES,
+  evaluateZeroCapitalHoldGates,
+  getZeroCapitalStage,
 } from "./desk-CXHNcONN.js";
 import { t as useRecords } from "./useRecords-CUB6kMxs.js";
 import { normalizeDealCreationPayload } from "./dealCreation.js";
@@ -89,27 +92,37 @@ function DealsPage() {
 
     setIsSubmitting(true);
     try {
-      const payload = normalizeDealCreationPayload({
-        name: dealName.trim(),
-        commodity,
-        proof_quantity_tonnes: qty,
-        buyer_id: buyerId === "none" ? null : buyerId,
-        stage: 0,
-        evidence: Array(GATES.length).fill("OPEN"),
-        per_tonne_fee: 30000,
-        minimum_fee: 25000,
-        commissioned: false,
-        cost_field: 0,
-        cost_testing: 0,
-        cost_transport: 0,
-        cost_other: 0,
-        staff_hours: 0,
-        staff_cost_per_hour: 6000,
-        working_days: 0,
-        approval_status: "Not requested",
-        payment_status: "Not invoiced",
-        classification: "Not classified",
-      });
+      const payload = {
+        ...normalizeDealCreationPayload({
+          name: dealName.trim(),
+          commodity,
+          proof_quantity_tonnes: qty,
+          buyer_id: buyerId === "none" ? null : buyerId,
+          stage: 0,
+          evidence: Array(GATES.length).fill("OPEN"),
+          per_tonne_fee: 30000,
+          minimum_fee: 25000,
+          commissioned: false,
+          cost_field: 0,
+          cost_testing: 0,
+          cost_transport: 0,
+          cost_other: 0,
+          staff_hours: 0,
+          staff_cost_per_hour: 6000,
+          working_days: 0,
+          approval_status: "Not requested",
+          payment_status: "Not invoiced",
+          classification: "Not classified",
+        }),
+        reported_quantity_tonnes: qty,
+        verified_quantity_tonnes: 0,
+        verified_scale_weight_kg: 0,
+        scale_photo_evidence_ref: "",
+        moisture_reading_pct: null,
+        buyer_paid_transport_confirmed: false,
+        direct_payment_terms_confirmed: false,
+        zero_capital_stage: "LEAD",
+      };
 
       const newDeal = await DB.entities.Deal.create(payload);
 
@@ -197,14 +210,14 @@ function DealsPage() {
                 }),
                 jsx.jsxs("div", {
                   children: [
-                    jsx.jsx("label", { className: "text-xs font-medium text-muted-foreground block mb-1", children: "Proof Quantity (MT) *" }),
+                    jsx.jsx("label", { className: "text-xs font-medium text-muted-foreground block mb-1", children: "Reported Quantity (MT) — unverified *" }),
                     jsx.jsx(Input, {
                       type: "number",
                       min: "0.1",
                       step: "0.1",
                       value: proofQuantity,
                       onChange: (e) => setProofQuantity(e.target.value),
-                      placeholder: "e.g. 20",
+                      placeholder: "e.g. 2.0",
                       required: true,
                     }),
                   ],
@@ -252,6 +265,10 @@ function DealsPage() {
               const econ = getDealEconomics(deal);
               const gateProgress = getGateProgress(deal);
               const stageNum = formatStage(deal.stage);
+              const zcStage = getZeroCapitalStage(deal);
+              const holdCheck = evaluateZeroCapitalHoldGates(deal);
+              const repMt = Number(deal.reported_quantity_tonnes ?? deal.proof_quantity_tonnes) || 0;
+              const verMt = Number(deal.verified_quantity_tonnes) || 0;
               return jsx.jsxs(
                 Link,
                 {
@@ -264,9 +281,19 @@ function DealsPage() {
                           className: "flex items-start justify-between gap-2",
                           children: [
                             jsx.jsx("h3", { className: "font-semibold text-base leading-snug text-foreground", children: deal.name }),
-                            jsx.jsxs("span", {
-                              className: "shrink-0 rounded-full border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium",
-                              children: ["Stage ", stageNum],
+                            jsx.jsxs("div", {
+                              className: "flex shrink-0 items-center gap-1",
+                              children: [
+                                holdCheck.isOnHold &&
+                                  jsx.jsx("span", {
+                                    className: "rounded-full border border-red-300 bg-red-100 text-red-800 px-2 py-0.5 text-[10px] font-bold uppercase",
+                                    children: "HOLD",
+                                  }),
+                                jsx.jsx("span", {
+                                  className: "rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase",
+                                  children: zcStage,
+                                }),
+                              ],
                             }),
                           ],
                         }),
@@ -294,8 +321,18 @@ function DealsPage() {
                             jsx.jsxs("div", {
                               className: "flex justify-between",
                               children: [
-                                jsx.jsx("span", { className: "text-muted-foreground", children: "Proof Quantity:" }),
-                                jsx.jsx("span", { className: "font-mono font-medium text-foreground", children: `${deal.proof_quantity_tonnes || 0} MT` }),
+                                jsx.jsx("span", { className: "text-muted-foreground", children: "Reported Qty:" }),
+                                jsx.jsx("span", { className: "font-mono text-amber-700 dark:text-amber-400", children: `${repMt.toFixed(1)} MT (${Math.round(repMt * 1000).toLocaleString()} kg)` }),
+                              ],
+                            }),
+                            jsx.jsxs("div", {
+                              className: "flex justify-between",
+                              children: [
+                                jsx.jsx("span", { className: "text-muted-foreground", children: "Verified Qty:" }),
+                                jsx.jsx("span", {
+                                  className: verMt > 0 ? "font-mono font-semibold text-emerald-700 dark:text-emerald-400" : "font-mono text-muted-foreground",
+                                  children: `${verMt.toFixed(1)} MT (${Math.round(verMt * 1000).toLocaleString()} kg)`,
+                                }),
                               ],
                             }),
                             jsx.jsxs("div", {

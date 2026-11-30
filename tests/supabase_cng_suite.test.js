@@ -24,6 +24,9 @@ import {
   d as dataGaps,
   v as marketMetrics,
   r as COMMODITIES_DESK,
+  ZERO_CAPITAL_STAGES,
+  evaluateZeroCapitalHoldGates,
+  getZeroCapitalStage,
 } from "../assets/desk-CXHNcONN.js";
 
 import {
@@ -31,6 +34,7 @@ import {
   normalizeDistrict,
   generateRecordId,
   requestIdentityDisclosure,
+  splitSidecarPayload,
 } from "../assets/supabaseRepository.js";
 import { normalizeDealCreationPayload } from "../assets/dealCreation.js";
 import {
@@ -2789,6 +2793,59 @@ runTest("QA-03", "Redirect Sanitizer - Strips malformed brackets and enforces no
   assert.strictEqual(sanitizeReturnTo("/settings", { role: "admin" }), "/settings");
   assert.strictEqual(isAdminOnlyPath("/settings"), true);
   assert.strictEqual(isAdminOnlyPath("/deals"), false);
+});
+
+runTest("PIPELINE-01", "6-Stage Zero-Capital Pipeline & 4-Gate HOLD Lock - Blocks READY unless all 4 gates pass", () => {
+  assert.deepStrictEqual(ZERO_CAPITAL_STAGES, ["LEAD", "VERIFIED", "BUYER CONFIRMED", "READY", "COMPLETED", "PAID"]);
+
+  const incomplete = {
+    commodity: "Soybeans",
+    reported_quantity_tonnes: 6.0,
+    verified_quantity_tonnes: 0,
+    zero_capital_stage: "READY",
+  };
+  const hold1 = evaluateZeroCapitalHoldGates(incomplete);
+  assert.strictEqual(hold1.isOnHold, true);
+  assert.strictEqual(hold1.canTransitionToReady, false);
+  assert.strictEqual(hold1.blockers.length, 4);
+  assert.strictEqual(getZeroCapitalStage(incomplete), "BUYER CONFIRMED");
+
+  // Missing photo evidence still triggers HOLD
+  const missingPhoto = {
+    commodity: "Soybeans",
+    reported_quantity_tonnes: 6.0,
+    verified_quantity_tonnes: 6.0,
+    moisture_reading_pct: 12.8,
+    scale_photo_evidence_ref: "",
+    buyer_paid_transport_confirmed: true,
+    direct_payment_terms_confirmed: true,
+  };
+  const hold2 = evaluateZeroCapitalHoldGates(missingPhoto);
+  assert.strictEqual(hold2.isOnHold, true);
+  assert.strictEqual(hold2.blockers.length, 1);
+
+  // All 4 gates pass -> READY unlocked
+  const readyDeal = { ...missingPhoto, scale_photo_evidence_ref: "IMG_scale_barjobi_001", zero_capital_stage: "READY" };
+  const pass = evaluateZeroCapitalHoldGates(readyDeal);
+  assert.strictEqual(pass.isOnHold, false);
+  assert.strictEqual(pass.canTransitionToReady, true);
+  assert.strictEqual(getZeroCapitalStage(readyDeal), "READY");
+});
+
+runTest("SIDECAR-01", "Repository Sidecar - Strips non-schema fields before Supabase deals/observations write", () => {
+  const { dbPayload, extraPayload, storageKey } = splitSidecarPayload("deals", {
+    name: "TX-SOY-BARJOBI-001",
+    proof_quantity_tonnes: 6,
+    reported_quantity_tonnes: 6,
+    verified_quantity_tonnes: 2,
+    zero_capital_stage: "VERIFIED",
+    scale_photo_evidence_ref: "IMG_01",
+  });
+  assert.strictEqual(storageKey, "CNG_DEAL_META_V2");
+  assert.strictEqual("reported_quantity_tonnes" in dbPayload, false);
+  assert.strictEqual("zero_capital_stage" in dbPayload, false);
+  assert.strictEqual(dbPayload.name, "TX-SOY-BARJOBI-001");
+  assert.strictEqual(extraPayload.verified_quantity_tonnes, 2);
 });
 
 // ==============================================================================

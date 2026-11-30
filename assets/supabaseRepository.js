@@ -49,6 +49,92 @@ const TABLE_MAP = {
   DisclosureAuditLog: "disclosure_audit_logs",
 };
 
+const DEAL_DB_COLS = new Set([
+  "id", "name", "buyer_id", "supplier_id", "commodity",
+  "proof_quantity_tonnes", "buyer_price_per_kg", "supplier_price_per_kg",
+  "stage", "evidence", "per_tonne_fee", "minimum_fee", "commissioned",
+  "cost_field", "cost_testing", "cost_transport", "cost_other",
+  "staff_hours", "staff_cost_per_hour", "working_days",
+  "approval_status", "payment_status", "classification",
+  "accepted_tonnes", "reconciled", "created_by", "created_date", "updated_date",
+]);
+
+const OBS_DB_COLS = new Set([
+  "id", "type", "commodity", "district", "place",
+  "quantity_tonnes", "price_per_kg", "transport_cost", "moisture_pct",
+  "status", "observed_date", "party_id", "consent_aggregate_use",
+  "evidence_note", "created_by", "created_date", "updated_date",
+]);
+
+const SIDECAR_ALLOWLISTS = {
+  deals: { cols: DEAL_DB_COLS, storageKey: "CNG_DEAL_META_V2" },
+  observations: { cols: OBS_DB_COLS, storageKey: "CNG_OBS_META_V2" },
+};
+
+function readSidecarMap(storageKey) {
+  if (typeof window === "undefined" || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSidecarEntry(storageKey, id, extraFields) {
+  if (!id || !extraFields || Object.keys(extraFields).length === 0) return;
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    const map = readSidecarMap(storageKey);
+    map[id] = { ...(map[id] || {}), ...extraFields };
+    window.localStorage.setItem(storageKey, JSON.stringify(map));
+  } catch {}
+}
+
+function removeSidecarEntry(storageKey, id) {
+  if (!id || typeof window === "undefined" || !window.localStorage) return;
+  try {
+    const map = readSidecarMap(storageKey);
+    if (id in map) {
+      delete map[id];
+      window.localStorage.setItem(storageKey, JSON.stringify(map));
+    }
+  } catch {}
+}
+
+export function splitSidecarPayload(tableName, payload = {}) {
+  const cfg = SIDECAR_ALLOWLISTS[tableName];
+  if (!cfg) return { dbPayload: { ...payload }, extraPayload: {}, storageKey: null };
+  const dbPayload = {};
+  const extraPayload = {};
+  for (const [k, v] of Object.entries(payload)) {
+    if (cfg.cols.has(k)) {
+      dbPayload[k] = v;
+    } else {
+      extraPayload[k] = v;
+    }
+  }
+  return { dbPayload, extraPayload, storageKey: cfg.storageKey };
+}
+
+function hydrateRecord(tableName, record) {
+  if (!record || !record.id) return record;
+  const cfg = SIDECAR_ALLOWLISTS[tableName];
+  if (!cfg) return record;
+  const map = readSidecarMap(cfg.storageKey);
+  const extra = map[record.id];
+  return extra ? { ...record, ...extra } : record;
+}
+
+function hydrateList(tableName, list) {
+  if (!Array.isArray(list)) return list;
+  const cfg = SIDECAR_ALLOWLISTS[tableName];
+  if (!cfg) return list;
+  const map = readSidecarMap(cfg.storageKey);
+  return list.map((rec) => (rec && rec.id && map[rec.id] ? { ...rec, ...map[rec.id] } : rec));
+}
+
 function createEntityRepository(entityName) {
   const tableName = TABLE_MAP[entityName] || entityName.toLowerCase();
 
@@ -103,7 +189,7 @@ function createEntityRepository(entityName) {
             if (cachedRaw) {
               const cachedList = JSON.parse(cachedRaw);
               if (Array.isArray(cachedList) && cachedList.length > 0) {
-                return cachedList;
+                return hydrateList(tableName, cachedList);
               }
             }
           } catch (_) {}
@@ -117,18 +203,20 @@ function createEntityRepository(entityName) {
         throw error;
       }
 
+      const hydratedData = hydrateList(tableName, data || []);
+
       // Cache counterparties and records for offline field use and hard refresh durability
-      if (typeof window !== "undefined" && window.localStorage && Array.isArray(data)) {
+      if (typeof window !== "undefined" && window.localStorage && Array.isArray(hydratedData)) {
         try {
-          window.localStorage.setItem(`CNG_CACHE_${tableName.toUpperCase()}`, JSON.stringify(data));
+          window.localStorage.setItem(`CNG_CACHE_${tableName.toUpperCase()}`, JSON.stringify(hydratedData));
         } catch (_) {}
       }
 
-      if (entityName === "Party" && Array.isArray(data)) {
-        cacheCounterparties(data).catch(() => {});
+      if (entityName === "Party" && Array.isArray(hydratedData)) {
+        cacheCounterparties(hydratedData).catch(() => {});
       }
 
-      return data || [];
+      return hydratedData;
     },
 
     async get(id) {
@@ -150,7 +238,7 @@ function createEntityRepository(entityName) {
         console.error(`Supabase get query failed on ${tableName} for ID ${id}:`, error);
         throw error;
       }
-      return data || null;
+      return data ? hydrateRecord(tableName, data) : null;
     },
 
     async create(payload = {}) {
@@ -200,7 +288,7 @@ function createEntityRepository(entityName) {
         }
       }
 
-      // Sanitize fields and build record
+      // Sanitize fields and build record (split sidecar metadata for non-schema fields)
       const record = {
         id,
         created_date: payload.created_date || now,
@@ -210,9 +298,11 @@ function createEntityRepository(entityName) {
         record.updated_date = payload.updated_date || now;
       }
 
+      const { dbPayload, extraPayload, storageKey } = splitSidecarPayload(tableName, record);
+
       const { data, error } = await supabase
         .from(tableName)
-        .insert(record)
+        .insert(dbPayload)
         .select()
         .single();
 
@@ -229,17 +319,23 @@ function createEntityRepository(entityName) {
         throw error;
       }
 
+      const persistedId = data?.id || id;
+      if (storageKey && Object.keys(extraPayload).length > 0) {
+        writeSidecarEntry(storageKey, persistedId, extraPayload);
+      }
+      const hydrated = hydrateRecord(tableName, { ...(data || dbPayload), ...extraPayload });
+
       // Mirror created record into LocalStorage cache
-      if (typeof window !== "undefined" && window.localStorage && data) {
+      if (typeof window !== "undefined" && window.localStorage && hydrated) {
         try {
           const cachedRaw = window.localStorage.getItem(`CNG_CACHE_${tableName.toUpperCase()}`);
           const list = cachedRaw ? JSON.parse(cachedRaw) : [];
-          list.unshift(data);
+          list.unshift(hydrated);
           window.localStorage.setItem(`CNG_CACHE_${tableName.toUpperCase()}`, JSON.stringify(list));
         } catch (_) {}
       }
 
-      return data;
+      return hydrated;
     },
 
     async update(id, payload = {}) {
@@ -256,13 +352,17 @@ function createEntityRepository(entityName) {
 
       const now = new Date().toISOString();
 
-      // Clean payload: remove id from update body
-      const { id: _, ...cleanPayload } = payload;
-      cleanPayload.updated_date = now;
+      // Clean payload: remove id and split non-DB sidecar fields cleanly
+      const { id: _, ...rawUpdate } = payload;
+      const { dbPayload, extraPayload, storageKey } = splitSidecarPayload(tableName, rawUpdate);
+      if (storageKey && Object.keys(extraPayload).length > 0) {
+        writeSidecarEntry(storageKey, id, extraPayload);
+      }
+      dbPayload.updated_date = now;
 
       const { data, error } = await supabase
         .from(tableName)
-        .update(cleanPayload)
+        .update(dbPayload)
         .eq("id", id)
         .select()
         .single();
@@ -279,17 +379,19 @@ function createEntityRepository(entityName) {
         throw error;
       }
 
+      const hydrated = hydrateRecord(tableName, { ...(data || {}), ...extraPayload });
+
       // Mirror updated record into LocalStorage cache
-      if (typeof window !== "undefined" && window.localStorage && data) {
+      if (typeof window !== "undefined" && window.localStorage && hydrated) {
         try {
           const cachedRaw = window.localStorage.getItem(`CNG_CACHE_${tableName.toUpperCase()}`);
           let list = cachedRaw ? JSON.parse(cachedRaw) : [];
-          list = list.map((item) => (item.id === id ? data : item));
+          list = list.map((item) => (item.id === id ? hydrated : item));
           window.localStorage.setItem(`CNG_CACHE_${tableName.toUpperCase()}`, JSON.stringify(list));
         } catch (_) {}
       }
 
-      return data;
+      return hydrated;
     },
 
     async delete(id) {
@@ -309,6 +411,10 @@ function createEntityRepository(entityName) {
       if (error) {
         console.error(`Supabase delete failed on ${tableName} for ID ${id}:`, error);
         throw error;
+      }
+
+      if (SIDECAR_ALLOWLISTS[tableName]) {
+        removeSidecarEntry(SIDECAR_ALLOWLISTS[tableName].storageKey, id);
       }
 
       return { success: true };
