@@ -94,6 +94,9 @@ import {
   FEE_ACCEPTANCE,
   evaluateCaptureMoistureGate,
   calculateUraWithholdingTax,
+  REVENUE_STREAMS,
+  SETTLEMENT_CHANNELS,
+  calculateZeroCapitalRevenue,
 } from "../assets/matrix/financialEngine.js";
 import { sanitizeReturnTo, isAdminOnlyPath } from "../assets/auth/ProtectedRoute.js";
 
@@ -2846,6 +2849,44 @@ runTest("SIDECAR-01", "Repository Sidecar - Strips non-schema fields before Supa
   assert.strictEqual("zero_capital_stage" in dbPayload, false);
   assert.strictEqual(dbPayload.name, "TX-SOY-BARJOBI-001");
   assert.strictEqual(extraPayload.verified_quantity_tonnes, 2);
+});
+
+runTest("ZERO-CAP-REV-01", "Zero-Capital Revenue Engine - Fixed UGX/kg, % GMV, 6% URA WHT, Net Cash Margin & Gated Storage", () => {
+  assert.strictEqual(REVENUE_STREAMS.includes("Paid Storage [Gated]"), true);
+  assert.deepStrictEqual(SETTLEMENT_CHANNELS, ["Direct Bank", "MTN MoMo", "Airtel Money"]);
+
+  // Fixed UGX 50/kg on 6.0 MT (6,000 kg) -> 300,000 gross, 18,000 URA WHT (6%), 282,000 net, less 32,000 direct costs = 250,000 net cash margin
+  const fixedRes = calculateZeroCapitalRevenue({
+    quantityMt: 6.0,
+    indicativeGmvUgx: 15000000,
+    feeType: "FIXED_UGX_KG",
+    fixedFeePerKg: 50,
+    revenueStream: "Brokerage",
+    directFieldCostsUgx: 32000,
+    applyServiceWht: true,
+    actualPaidUgx: 100000,
+  });
+  assert.strictEqual(fixedRes.grossFeeUgx, 300000);
+  assert.strictEqual(fixedRes.uraWhtAmountUgx, 18000);
+  assert.strictEqual(fixedRes.netFeeAfterWhtUgx, 282000);
+  assert.strictEqual(fixedRes.netCashMarginUgx, 250000);
+  assert.strictEqual(fixedRes.actualPaidUgx, 100000);
+  assert.strictEqual(fixedRes.outstandingUgx, 182000);
+  assert.strictEqual(fixedRes.isGatedStream, false);
+
+  // % of GMV (3% of 15,000,000 = 450,000 gross, 27,000 WHT, 423,000 net)
+  const pctRes = calculateZeroCapitalRevenue({
+    quantityMt: 6.0,
+    indicativeGmvUgx: 15000000,
+    feeType: "PCT_GMV",
+    pctOfGmv: 3.0,
+    revenueStream: "Paid Storage [Gated]",
+    applyServiceWht: true,
+  });
+  assert.strictEqual(pctRes.grossFeeUgx, 450000);
+  assert.strictEqual(pctRes.uraWhtAmountUgx, 27000);
+  assert.strictEqual(pctRes.netFeeAfterWhtUgx, 423000);
+  assert.strictEqual(pctRes.isGatedStream, true);
 });
 
 // ==============================================================================

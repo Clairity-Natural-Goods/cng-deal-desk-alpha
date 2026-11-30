@@ -1588,3 +1588,67 @@ export function calculateUraWithholdingTax({
     explanation: `URA 6% Withholding Tax applied: UGX ${whtAmount.toLocaleString()} deducted from gross supply UGX ${value.toLocaleString()}.`,
   };
 }
+
+export const REVENUE_STREAMS = [
+  "Buyer-Funded Procurement",
+  "Brokerage",
+  "Aggregation",
+  "Verification/Handling",
+  "Paid Storage [Gated]",
+];
+
+export const SETTLEMENT_CHANNELS = [
+  "Direct Bank",
+  "MTN MoMo",
+  "Airtel Money",
+];
+
+/**
+ * Zero-Capital Service Revenue, 6% URA Service WHT & Net Cash Margin Calculator
+ */
+export function calculateZeroCapitalRevenue({
+  verifiedQtyKg = 0,
+  quantityMt = 0,
+  indicativeGmvUgx = 0,
+  feeType = "FIXED_UGX_KG",
+  fixedFeePerKg = 50,
+  pctOfGmv = 3.0,
+  revenueStream = "Brokerage",
+  directFieldCostsUgx = 0,
+  applyServiceWht = true,
+  whtRatePct = 6.0,
+  actualPaidUgx = 0,
+} = {}) {
+  const qtyKg = Number(verifiedQtyKg) > 0 ? Number(verifiedQtyKg) : Number(quantityMt || 0) * 1000;
+  const gmv = Math.max(0, Number(indicativeGmvUgx || 0));
+  const normalizedFeeType = String(feeType || "FIXED_UGX_KG").toUpperCase();
+
+  const grossFeeUgx = normalizedFeeType === "PCT_GMV"
+    ? Math.round(gmv * (Math.max(0, Number(pctOfGmv || 0)) / 100))
+    : Math.round(qtyKg * Math.max(0, Number(fixedFeePerKg || 0)));
+
+  const uraWhtAmountUgx = applyServiceWht
+    ? Math.round(grossFeeUgx * (Number(whtRatePct || 6.0) / 100))
+    : 0;
+  const netFeeAfterWhtUgx = grossFeeUgx - uraWhtAmountUgx;
+  const directCosts = Math.max(0, Number(directFieldCostsUgx || 0));
+  const netCashMarginUgx = netFeeAfterWhtUgx - directCosts;
+  const actualPaid = Math.max(0, Number(actualPaidUgx || 0));
+  const outstandingUgx = Math.max(0, netFeeAfterWhtUgx - actualPaid);
+
+  return {
+    qtyKg,
+    indicativeGmvUgx: gmv,
+    feeType: normalizedFeeType,
+    revenueStream: revenueStream || "Brokerage",
+    isGatedStream: revenueStream === "Paid Storage [Gated]",
+    grossFeeUgx,
+    whtRatePct: applyServiceWht ? Number(whtRatePct || 6.0) : 0,
+    uraWhtAmountUgx,
+    netFeeAfterWhtUgx,
+    directFieldCostsUgx: directCosts,
+    netCashMarginUgx,
+    actualPaidUgx: actualPaid,
+    outstandingUgx,
+  };
+}
